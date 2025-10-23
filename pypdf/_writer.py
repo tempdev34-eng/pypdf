@@ -3456,9 +3456,30 @@ def generate_appearance_stream(
         else:
             # Td is a relative translation
             ap_stream += f"0 {- font_height * 1.4} Td\n".encode()
-        enc_line: list[bytes] = [
-            font_full_rev.get(c, c.encode("utf-16-be")) for c in line
-        ]
+        enc_line: list[bytes] = []
+        has_unsupported_chars = False
+        for c in line:
+            if c in font_full_rev:
+                # Character exists in font mapping
+                enc_line.append(font_full_rev[c])
+            else:
+                # Character not in font mapping - try latin-1 encoding
+                # which is compatible with PDFDocEncoding used by standard fonts
+                try:
+                    enc_line.append(c.encode("latin-1"))
+                except UnicodeEncodeError:
+                    # Character not supported in latin-1, use placeholder
+                    enc_line.append(b"?")
+                    has_unsupported_chars = True
+
+        if has_unsupported_chars:
+            logger_warning(
+                "Some characters in the form field are not supported by the current font "
+                "and have been replaced with '?'. Consider using auto_regenerate=True to let "
+                "the PDF viewer generate the appearance with proper unicode support.",
+                __name__,
+            )
+
         if any(len(c) >= 2 for c in enc_line):
             ap_stream += b"<" + (b"".join(enc_line)).hex().encode() + b"> Tj\n"
         else:
